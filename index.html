@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>System_Critical_Error</title>
+<style>
+    body, html {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100vh;
+        overflow: hidden;
+        background-color: #f0f0f0;
+        font-family: 'Courier New', Courier, monospace;
+        color: #333;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent; /* 移除手机端点击高亮 */
+    }
+
+    /* 启动遮罩层 */
+    #start-mask {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: #000;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        /* 颜色去荧光：将 #0f0 修改为更柔和的绿色 */
+        color: #4CAF50;
+        cursor: pointer;
+    }
+
+    #start-text {
+        font-size: 20px;
+        text-align: center;
+        animation: blink 1s infinite;
+    }
+
+    @keyframes blink {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0; }
+    }
+
+    #container {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        /* 故障风网格背景 */
+        background-image: 
+            linear-gradient(#e0e0e0 1px, transparent 1px),
+            linear-gradient(90deg, #e0e0e0 1px, transparent 1px);
+        background-size: 20px 20px;
+        perspective: 800px; /* 增加一点3D视角感 */
+    }
+
+    /* 弹窗样式 */
+    .popup {
+        position: absolute;
+        background: #fff;
+        border: 1px solid #000;
+        box-shadow: 3px 3px 0px rgba(0,0,0,0.2);
+        padding: 5px 10px;
+        font-size: 14px;
+        white-space: nowrap;
+        opacity: 0;
+        animation: popIn 0.3s forwards;
+        pointer-events: none;
+        max-width: 90vw; /* 防止手机端撑破屏幕 */
+        overflow: hidden;
+        text-overflow: ellipsis;
+        border-radius: 0;
+        /* 加上文字阴影增强故障感 */
+        text-shadow: 1px 0px 0px rgba(0,0,0,0.1);
+    }
+
+    /* 弹窗标题栏模拟 */
+    .popup::before {
+        content: '';
+        display: block;
+        height: 3px;
+        background: #ccc;
+        margin-bottom: 3px;
+        width: 100%;
+    }
+
+    @keyframes popIn {
+        0% { transform: scale(0.5) rotate(0deg); opacity: 0; }
+        80% { transform: scale(1.1); opacity: 1; }
+        100% { transform: scale(1); opacity: 1; } /* 旋转在JS里控制 */
+    }
+
+    /* 最终表白框 */
+    #final-box {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        background: #fff;
+        border: 2px solid #000;
+        box-shadow: 10px 10px 0px #333;
+        padding: 20px;
+        width: 85%; /* 手机端适配 */
+        max-width: 320px;
+        text-align: center;
+        z-index: 2000;
+        display: none;
+    }
+
+    .window-bar {
+        background: #000;
+        color: #fff;
+        padding: 4px 8px;
+        text-align: left;
+        font-size: 12px;
+        margin: -20px -20px 20px -20px;
+        display: flex;
+        justify-content: space-between;
+        font-weight: bold;
+    }
+
+    .message {
+        font-size: 18px;
+        margin-bottom: 40px;
+        line-height: 1.6;
+        font-weight: bold;
+    }
+
+    .btn-group {
+        display: flex;
+        justify-content: space-around;
+        align-items: center;
+        height: 50px;
+        position: relative;
+    }
+
+    button {
+        font-family: 'Courier New', Courier, monospace;
+        border: 2px solid #000;
+        background: #fff;
+        color: #000;
+        padding: 8px 20px;
+        cursor: pointer;
+        font-size: 16px;
+        font-weight: bold;
+        box-shadow: 4px 4px 0px #888;
+        transition: all 0.1s;
+        outline: none;
+        -webkit-appearance: none; /* 移除iOS默认按钮样式 */
+    }
+
+    button:active {
+        transform: translate(2px, 2px);
+        box-shadow: 2px 2px 0px #888;
+    }
+
+    #btn-yes {
+        background: #000;
+        color: #fff;
+        border: 2px solid #000;
+        /* 颜色去荧光：将霓虹粉阴影 #ff0055 改为柔和的蓝色 #2980b9 */
+        box-shadow: 4px 4px 0px #2980b9; 
+    }
+
+    #btn-yes:hover {
+        /* 颜色去荧光：将悬停背景 #ff0055 改为对应的蓝色 #3498db */
+        background: #3498db;
+        color: #fff;
+    }
+
+    #btn-no {
+        background: #ccc;
+        color: #666;
+        position: absolute; 
+        right: 10px;
+        transition: top 0.1s, left 0.1s;
+    }
+
+    /* 成功界面 */
+    #success-screen {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: #fff;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        z-index: 3000;
+        display: none;
+        animation: fadeIn 1s;
+    }
+
+    @keyframes fadeIn {
+        from { opacity: 0; }
+        to { opacity: 1; }
+    }
+
+    #success-text {
+        font-size: 22px;
+        margin-bottom: 20px;
+        text-align: center;
+        line-height: 1.8;
+    }
+
+    .kaomoji-big {
+        display: block;
+        margin-top: 20px;
+        font-size: 40px;
+        /* 颜色去荧光：将 #ff0055 改为柔和的红色 #e74c3c */
+        color: #e74c3c;
+    }
+
+    /* 干扰线 */
+    .glitch-line {
+        position: fixed;
+        left: 0;
+        width: 100%;
+        height: 1px;
+        background: rgba(0,0,0,0.15);
+        z-index: 5;
+        pointer-events: none;
+        animation: scan 3s linear infinite;
+    }
+
+    @keyframes scan {
+        0% { top: 0%; }
+        100% { top: 100%; }
+    }
+    
+    /* 霓虹文字类 */
+    .neon-text {
+        /* 移除 text-shadow 属性以消除辉光效果 */
+        font-weight: bold;
+    }
+
+</style>
+</head>
+<body>
+
+<audio id="bgm" src="https://image.uglycat.cc/v6y2jh.mp3" loop preload="auto"></audio>
+
+<div id="start-mask">
+    <div id="start-text">
+        > SYSTEM_READY<br>
+        > CLICK_TO_INITIALIZE_HEART.EXE<br>
+        <br>
+        [ 点击屏幕开始 ]
+    </div>
+</div>
+
+<div id="container">
+    </div>
+
+<div id="final-box">
+    <div class="window-bar">
+        <span>WARNING: LOVE_DETECTED</span>
+        <span>[X]</span>
+    </div>
+    <div class="message">
+        系统监测到严重依赖...<br>
+        <br>
+        那个...<br>
+        以后能不能...<br>
+        一直在一起？<br>
+        <!-- 颜色去荧光：将 #ff0055 改为柔和的红色 #e74c3c -->
+        <span style="font-size: 24px; color: #e74c3c;">(///ω///)</span>
+    </div>
+    <div class="btn-group">
+        <button id="btn-yes" style="position: absolute; left: 20px;">好的!!</button>
+        <button id="btn-no">不要</button>
+    </div>
+</div>
+
+<div id="success-screen">
+    <div id="success-text">
+        <!-- 颜色去荧光：修改为柔和的蓝色和红色 -->
+        <span style="color:#3498db">>> 正在重写世界线...</span><br>
+        <span style="color:#e74c3c">>> 锁定唯一目标: {{user}}</span><br>
+        <br>
+        有你陪着<br>
+        真好<br>
+        <span class="kaomoji-big">(>v<)</span>
+    </div>
+    <button onclick="location.reload()" style="background:#fff">REBOOT</button>
+</div>
+
+<script>
+    // 扩充后的词库：包含更多颜文字、彩色文字标记和故障风语言
+    const words = [
+        "那个...", "你在看吗？", "我想...", "Error: 404 Heart Not Found", "{{user}}...",
+        "只有你可以", "一直在看你", "笨蛋", "能不能...", "心跳溢出",
+        "别走", "手心出汗了", "想牵手", "逻辑无法解释", "你是唯一的变量",
+        "代码写错了...", "想被你依靠", "我会吃醋", "比如...", "我不擅长说话",
+        "你笑起来好看", "如果是你的话", "有点喜欢", "非常喜欢", "超级喜欢",
+        "...", "可以吗？", "系统过载", "只想看着你", "0和1和你",
+        "你比算法难懂", "但也更有趣", "想吃夜宵", "别看别人", "///",
+        "Loading...", "Connecting...", "Signal Lost...", "Do not leave",
+        "你是我的光源", "没有你不行", "有点黑", "(｡•́︿•̀｡)",
+        "你在发光", "想做你的猫", "或者鼠标", "一直被你握着", "(>_<)",
+        "不管了", "我是认真的", "比Debug还难", "快答应吧", "求你了",
+        "真的...", "好不好嘛", "想逃课", "去哪里都行", "●^●",
+        "CPU烧了", "我想你", "内存溢出了", "全是你的名字", "嘿嘿",
+        "傻瓜", "我好笨",  "希望你可以一直陪着我","但我会学怎么对你好", "(≧◡≦)",
+        "只对你好", "你是例外", "不想做朋友了", "想做别的", "那种关系",
+        "User & Admin", "Root权限给你", "你是我的Key", "无法解密",
+        "想抱抱", "(//∇//)", "好不好？", "看着我", "我在看你", "一直都是",
+        "从遇见开始", "没有别人", "只有你一个", "所以...", "拜托了", "真的喜欢",
+        "つ﹏⊂", "Help me", "I need u", "^O^", "●▽●",
+        "不要拒绝我", "再靠近一点", "System: I_LOVE_YOU", ">> 执行恋爱程序",
+        "噗通噗通", "脸红了", "看不见吗？", "好想你", "好想你", "好想你"
+    ];
+
+    // 颜色去荧光：将霓虹色盘替换为饱和度更低的柔和色盘
+    const colors = [
+        '#333', '#333', '#333', // 增加黑色权重
+        '#e74c3c', // 柔和的红色
+        '#3498db', // 柔和的蓝色
+        '#2ecc71', // 柔和的绿色
+        '#9b59b6', // 柔和的紫色
+        '#f1c40f'  // 柔和的黄色
+    ];
+
+    const container = document.getElementById('container');
+    const finalBox = document.getElementById('final-box');
+    const btnNo = document.getElementById('btn-no');
+    const btnYes = document.getElementById('btn-yes');
+    const successScreen = document.getElementById('success-screen');
+    const bgm = document.getElementById('bgm');
+    const startMask = document.getElementById('start-mask');
+
+    let count = 0;
+    // 增加弹窗数量到100
+    const maxPopups = 100; 
+    // 加快速度
+    const intervalTime = 150; 
+    let popupInterval;
+
+    // 1. 初始化启动
+    startMask.addEventListener('click', function() {
+        // 播放音乐
+        bgm.volume = 0.5;
+        bgm.play().catch(e => console.log("Audio autoplay failed", e));
+        
+        // 隐藏遮罩
+        this.style.opacity = '0';
+        setTimeout(() => {
+            this.style.display = 'none';
+            // 开始弹窗循环
+            popupInterval = setInterval(createPopup, intervalTime);
+        }, 500);
+    });
+
+    // 2. 创建弹窗 (核心逻辑优化)
+    function createPopup() {
+        if (count >= maxPopups) {
+            clearInterval(popupInterval);
+            setTimeout(showFinalBox, 1000); // 稍微停顿一下再显示最终框
+            return;
+        }
+
+        const popup = document.createElement('div');
+        popup.className = 'popup';
+        popup.innerText = words[Math.floor(Math.random() * words.length)];
+
+        // --- 随机样式增强 ---
+        
+        // 1. 随机位置 (适配手机和PC)
+        const maxWidth = window.innerWidth - 150; 
+        const maxHeight = window.innerHeight - 100;
+        const randomX = Math.random() * maxWidth;
+        const randomY = Math.random() * maxHeight;
+        
+        // 2. 随机颜色
+        const randomColor = colors[Math.floor(Math.random() * colors.length)];
+        popup.style.color = randomColor;
+        popup.style.borderColor = randomColor === '#333' ? '#000' : randomColor;
+        if(randomColor !== '#333') {
+            popup.classList.add('neon-text');
+        }
+
+        // 3. 随机旋转 (-20度 到 20度)
+        const rotate = (Math.random() * 40) - 20;
+        
+        // 4. 随机大小 (0.8倍 到 1.4倍)
+        const scale = 0.8 + Math.random() * 0.6;
+
+        // 5. 【***修改点***】顺序层级，确保新窗口总在最前
+        // 使用 count 变量作为 z-index，每创建一个新弹窗，层级就+1
+        popup.style.zIndex = count;
+
+        popup.style.left = randomX + 'px';
+        popup.style.top = randomY + 'px';
+        popup.style.transform = `rotate(${rotate}deg) scale(${scale})`;
+        
+        container.appendChild(popup);
+        count++;
+    }
+
+    function showFinalBox() {
+        finalBox.style.display = 'block';
+    }
+
+    // 3. “不行”按钮的躲避逻辑 (适配移动端)
+    function moveButton() {
+        const rangeX = 150; 
+        const rangeY = 150;
+
+        const randomX = (Math.random() * rangeX * 2) - rangeX;
+        const randomY = (Math.random() * rangeY * 2) - rangeY;
+
+        btnNo.style.transform = `translate(${randomX}px, ${randomY}px)`;
+    }
+
+    // 兼容PC鼠标
+    btnNo.addEventListener('mouseover', moveButton);
+    
+    // 兼容手机触摸 (核心：touchstart时就跑，不让click触发)
+    btnNo.addEventListener('touchstart', (e) => {
+        e.preventDefault(); // 阻止默认点击行为
+        moveButton();
+    }, {passive: false});
+
+    // “好”按钮点击
+    btnYes.addEventListener('click', () => {
+        finalBox.style.display = 'none';
+        container.innerHTML = ''; // 清空背景
+        // 再次创建几个干扰线增加氛围
+        createGlitchLines();
+        successScreen.style.display = 'flex';
+    });
+
+    // 创建背景干扰线
+    function createGlitchLines() {
+        for(let i=0; i<8; i++) {
+            let line = document.createElement('div');
+            line.className = 'glitch-line';
+            line.style.top = Math.random() * 100 + '%';
+            line.style.animationDuration = (Math.random() * 2 + 1) + 's'; // 随机速度
+            line.style.background = `rgba(${Math.random()*255}, ${Math.random()*255}, ${Math.random()*255}, 0.2)`; // 随机颜色线
+            document.body.appendChild(line);
+        }
+    }
+    
+    // 初始化几条线
+    createGlitchLines();
+
+</script>
+
+</body>
+</html>
